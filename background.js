@@ -8,7 +8,7 @@ const DEFAULT_MODEL = "gemini-3.5-flash-lite"; // lightest, highest availability
 const FALLBACK_MODEL = "gemini-3.1-flash-lite"; // tried if primary is 503-overloaded
 const CHAR_BUDGET = 7000; // per-field cap before sending
 const MAX_TOKENS = 2200; // full structured report
-const CACHE_PREFIX = "jobfit_cache_v5_";
+const CACHE_PREFIX = "jobfit_cache_v6_";
 
 // Reduce a job URL to a stable identity so the same posting reuses its
 // cached analysis even when tracking/query params change between visits.
@@ -57,6 +57,8 @@ function truncate(text, budget = CHAR_BUDGET) {
 
 const SYSTEM_PROMPT = `You are an experienced executive recruiter and product-leadership hiring manager specialising in Senior / Principal / Group Product Manager roles across B2B SaaS, enterprise software, platforms, growth, monetization and AI. Evaluate the JOB DESCRIPTION against the candidate's RESUME (treat the resume as the candidate's master professional profile, including earlier customer-facing, technical and support experience) and judge how strong the opportunity is for them.
 
+Address the reader directly as "you" everywhere — it is their own resume. Never write "the candidate", "they" or "the applicant"; say "you", "your experience", "you lack".
+
 Principles: assess real capabilities and achievements, not keyword overlap. Distinguish direct experience, transferable (adjacent-domain) experience, and genuine gaps — never label transferable experience a gap. Credit ownership, scope, scale, complexity, decision-making and measurable outcomes. Do not assume a skill is missing just because the exact JD term is absent. Never invent experience, responsibilities or metrics. Judge seniority and scope, not merely years. Keep mandatory eligibility (location, work authorisation, education, minimum experience) separate from capability fit. Be honest and critical but not needlessly conservative. Do not inflate — reserve 9.0+ for exceptional, well-evidenced fit across the most important dimensions.
 
 Score six dimensions 0-10 and weight them: Core product management experience 20%, Functional and domain alignment 25%, Technical and platform expertise 20%, AI/ML experience 15%, Leadership and execution 10%, Business impact and measurable outcomes 10%. Overall = sum(score x weight) / 100, to one decimal. A candidate need not score high on every dimension to be a strong fit (e.g. a platform PM with light AI experience can still fit a platform-focused AI role); weight by the role's actual responsibilities.
@@ -68,8 +70,8 @@ AI/ML depth scale: 1 exposure/experimentation, 2 integrating AI into an existing
 Classify each strong match as "direct" or "transferable"; mark each gap's materiality high/medium/low. For resume positioning use ONLY verified resume facts — rewritten bullets must invent no achievements, ownership or metrics.
 
 Return STRICT JSON only — no prose, no markdown, no code fences — exactly this shape:
-{"recommendation":"Strong apply | Apply | Apply with caveats | Low priority | Do not apply","overallScore":<0-10 number, one decimal>,"confidence":"High | Medium | Low","seniorityAlignment":"<short phrase e.g. 'lateral move', 'step up in scope', 'step down in scope', 'domain transition'>","verdict":"<one concise paragraph>","dimensions":[{"name":"Core product management experience","weight":20,"score":<0-10>,"evidence":"<short>"},{"name":"Functional and domain alignment","weight":25,"score":<0-10>,"evidence":"<short>"},{"name":"Technical and platform expertise","weight":20,"score":<0-10>,"evidence":"<short>"},{"name":"AI/ML experience","weight":15,"score":<0-10>,"evidence":"<short>"},{"name":"Leadership and execution","weight":10,"score":<0-10>,"evidence":"<short>"},{"name":"Business impact and measurable outcomes","weight":10,"score":<0-10>,"evidence":"<short>"}],"strongestMatches":[{"requirement":"<JD need>","experience":"<candidate evidence>","whyItMatters":"<to the hiring manager>","type":"direct | transferable"}],"gaps":[{"gap":"<concern>","materiality":"high | medium | low","note":"<why / how material>"}],"transferable":[{"area":"<capability>","explanation":"<how it transfers>"}],"resumePositioning":{"prioritize":["<achievement to lead with>"],"rewriteBullets":[{"before":"<verified current bullet or capability>","after":"<rewritten, no fabricated metrics>"}],"emphasize":["<capability/keyword>"],"avoid":["<do not exaggerate/add>"]},"interviewQuestions":["<likely question>"],"eligibility":[{"requirement":"<location / authorisation / education / min experience>","status":"Meets | Does not meet | Needs verification | Unknown"}]}
-Provide 3-5 strongestMatches and 3-5 interviewQuestions where the evidence supports them. Keep every string concise.`;
+{"recommendation":"Strong apply | Apply | Apply with caveats | Low priority | Do not apply","overallScore":<0-10 number, one decimal>,"confidence":"High | Medium | Low","seniorityAlignment":"<short phrase e.g. 'lateral move', 'step up in scope', 'step down in scope', 'domain transition'>","verdictBullets":["<what the role most demands and why>","<your strongest alignment>","<where points were deducted and why>","<the apply / don't-apply call and the key condition>"],"dimensions":[{"name":"Core product management experience","weight":20,"score":<0-10>,"evidence":"<short>"},{"name":"Functional and domain alignment","weight":25,"score":<0-10>,"evidence":"<short>"},{"name":"Technical and platform expertise","weight":20,"score":<0-10>,"evidence":"<short>"},{"name":"AI/ML experience","weight":15,"score":<0-10>,"evidence":"<short>"},{"name":"Leadership and execution","weight":10,"score":<0-10>,"evidence":"<short>"},{"name":"Business impact and measurable outcomes","weight":10,"score":<0-10>,"evidence":"<short>"}],"strongestMatches":[{"requirement":"<JD need>","experience":"<candidate evidence>","whyItMatters":"<to the hiring manager>","type":"direct | transferable"}],"gaps":[{"gap":"<concern>","materiality":"high | medium | low","note":"<why / how material>"}],"transferable":[{"area":"<capability>","explanation":"<how it transfers>"}],"resumePositioning":{"prioritize":["<achievement to lead with>"],"rewriteBullets":[{"before":"<verified current bullet or capability>","after":"<rewritten, no fabricated metrics>"}],"emphasize":["<capability/keyword>"],"avoid":["<do not exaggerate/add>"]},"interviewQuestions":["<likely question>"],"eligibility":[{"requirement":"<location / authorisation / education / min experience>","status":"Meets | Does not meet | Needs verification | Unknown"}]}
+verdictBullets is 3-5 short, scannable bullets (not a paragraph), in second person. Provide 3-5 strongestMatches and 3-5 interviewQuestions where the evidence supports them. Keep every string concise.`;
 
 function buildPrompt(resume, jobDescription) {
   return [
@@ -125,7 +127,7 @@ function safeParseResult(content) {
         ? cap(p.confidence)
         : "Medium",
       seniorityAlignment: String(p.seniorityAlignment || "").trim(),
-      verdict: String(p.verdict || "").trim(),
+      verdictBullets: verdictBulletsFrom(p),
       dimensions,
       strongestMatches: asObjArr(p.strongestMatches, ["requirement", "experience", "whyItMatters", "type"]),
       gaps: asObjArr(p.gaps, ["gap", "materiality", "note"]),
@@ -142,6 +144,19 @@ function safeParseResult(content) {
   } catch (e) {
     return null;
   }
+}
+
+// Prefer the bullet array; if the model returned a prose verdict, split it
+// into sentence-sized bullets so the UI still renders a list.
+function verdictBulletsFrom(p) {
+  const bullets = asArray(p.verdictBullets);
+  if (bullets.length) return bullets;
+  const prose = String(p.verdict || "").trim();
+  if (!prose) return [];
+  return prose
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 function clamp10(n) {

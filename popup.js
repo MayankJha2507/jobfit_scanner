@@ -220,8 +220,10 @@ function renderResult(payload) {
   els.scoreBadge.className = "score-badge " + scoreColor(r.overallScore);
   els.scoreNum.textContent = Number.isInteger(r.overallScore) ? r.overallScore : r.overallScore.toFixed(1);
 
-  els.verdict.textContent = r.verdict || "";
-  els.verdict.style.display = r.verdict ? "" : "none";
+  clear(els.verdict);
+  const bullets = r.verdictBullets || [];
+  bullets.forEach((b) => els.verdict.appendChild(el("li", null, b)));
+  els.verdict.style.display = bullets.length ? "" : "none";
 
   renderDimensions(r.dimensions);
   renderMatches(r.strongestMatches);

@@ -21,6 +21,11 @@ to invent no achievements or metrics.
 Token budgets raised for the larger output (input 7k chars/field, max_tokens
 2200); cache prefix bumped to `v5`.
 
+The report speaks to the reader directly in second person ("you", "your
+experience") instead of "the candidate", and the verdict is now 3-5 scannable
+bullets (role demands → your alignment → where points were deducted → the
+apply call) rather than a paragraph. Cache prefix bumped to `v6`.
+
 ## Scraping & results accuracy
 
 ### Fixed: every job showed the same result / a fake "perfect match"

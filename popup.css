@@ -106,7 +106,9 @@ main { padding: 14px; }
 .recommend.amber .recommend-title { color: var(--amber); }
 .recommend.red .recommend-title { color: var(--red); }
 .recommend-sub { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
-.verdict-para { margin: 10px 0 0; }
+.verdict-list { margin: 10px 0 0; padding-left: 18px; }
+.verdict-list li { margin-bottom: 5px; }
+.verdict-list li:last-child { margin-bottom: 0; }
 
 /* Section blocks */
 .block { margin-bottom: 16px; }
