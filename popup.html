@@ -17,43 +17,52 @@
 
       <section id="result" class="result hidden">
         <div id="recommend" class="recommend">
-          <span id="recommendTitle" class="recommend-title"></span>
-          <span id="recommendSub" class="recommend-sub"></span>
-        </div>
-
-        <div class="score-row">
-          <div id="scoreCircle" class="score-circle">
-            <span id="scoreNum">-</span><span class="score-denom">/5</span>
+          <div class="rec-top">
+            <div id="scoreBadge" class="score-badge">
+              <span id="scoreNum">-</span><span class="score-denom">/10</span>
+            </div>
+            <div class="rec-meta">
+              <div id="recommendTitle" class="recommend-title"></div>
+              <div id="recommendSub" class="recommend-sub"></div>
+            </div>
           </div>
-          <div class="score-meta">
-            <div id="verdict" class="verdict">—</div>
-            <div id="experience" class="experience"></div>
-            <div id="meta" class="meta"></div>
-          </div>
+          <p id="verdict" class="verdict-para"></p>
         </div>
 
-        <div id="facts" class="facts">
-          <div id="domainRow" class="fact hidden"></div>
-          <div id="gapRow" class="fact hidden"></div>
-        </div>
+        <section class="block" id="dimensionsBlock">
+          <h3>Score breakdown</h3>
+          <div id="dimensions" class="dims"></div>
+        </section>
 
-        <div id="summary" class="summary"></div>
+        <section class="block" id="matchesBlock">
+          <h3>Strongest matches</h3>
+          <div id="matches"></div>
+        </section>
 
-        <div class="cols">
-          <div class="col">
-            <h3 class="matched">Matched</h3>
-            <ul id="matchedList" class="chips"></ul>
-          </div>
-          <div class="col">
-            <h3 class="missing">Missing</h3>
-            <ul id="missingList" class="chips"></ul>
-          </div>
-        </div>
+        <section class="block" id="gapsBlock">
+          <h3>Gaps &amp; risks</h3>
+          <div id="gaps"></div>
+        </section>
 
-        <div class="tweaks">
-          <h3>Resume tweaks</h3>
-          <ul id="tweaksList"></ul>
-        </div>
+        <section class="block" id="transferBlock">
+          <h3>Transferable experience</h3>
+          <div id="transfer"></div>
+        </section>
+
+        <section class="block" id="positioningBlock">
+          <h3>Resume positioning</h3>
+          <div id="positioning"></div>
+        </section>
+
+        <section class="block" id="interviewBlock">
+          <h3>Likely interview questions</h3>
+          <ul id="interview" class="qlist"></ul>
+        </section>
+
+        <section class="block" id="eligBlock">
+          <h3>Eligibility</h3>
+          <div id="eligibility"></div>
+        </section>
 
         <div id="notes" class="notes"></div>
       </section>

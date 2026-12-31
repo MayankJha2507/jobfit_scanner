@@ -1,88 +1,200 @@
-// JobFit popup controller.
+// JobFit popup controller — renders the full role-fit report.
 
+const $ = (id) => document.getElementById(id);
 const els = {
-  status: document.getElementById("status"),
-  result: document.getElementById("result"),
-  error: document.getElementById("error"),
-  recommend: document.getElementById("recommend"),
-  recommendTitle: document.getElementById("recommendTitle"),
-  recommendSub: document.getElementById("recommendSub"),
-  scoreCircle: document.getElementById("scoreCircle"),
-  scoreNum: document.getElementById("scoreNum"),
-  verdict: document.getElementById("verdict"),
-  experience: document.getElementById("experience"),
-  domainRow: document.getElementById("domainRow"),
-  gapRow: document.getElementById("gapRow"),
-  meta: document.getElementById("meta"),
-  summary: document.getElementById("summary"),
-  matchedList: document.getElementById("matchedList"),
-  missingList: document.getElementById("missingList"),
-  tweaksList: document.getElementById("tweaksList"),
-  notes: document.getElementById("notes"),
-  quota: document.getElementById("quota"),
-  analyzeBtn: document.getElementById("analyzeBtn"),
-  reanalyzeBtn: document.getElementById("reanalyzeBtn"),
-  settingsBtn: document.getElementById("settingsBtn")
+  status: $("status"),
+  result: $("result"),
+  error: $("error"),
+  recommend: $("recommend"),
+  recommendTitle: $("recommendTitle"),
+  recommendSub: $("recommendSub"),
+  scoreBadge: $("scoreBadge"),
+  scoreNum: $("scoreNum"),
+  verdict: $("verdict"),
+  dimensions: $("dimensions"),
+  dimensionsBlock: $("dimensionsBlock"),
+  matches: $("matches"),
+  matchesBlock: $("matchesBlock"),
+  gaps: $("gaps"),
+  gapsBlock: $("gapsBlock"),
+  transfer: $("transfer"),
+  transferBlock: $("transferBlock"),
+  positioning: $("positioning"),
+  positioningBlock: $("positioningBlock"),
+  interview: $("interview"),
+  interviewBlock: $("interviewBlock"),
+  eligibility: $("eligibility"),
+  eligBlock: $("eligBlock"),
+  notes: $("notes"),
+  quota: $("quota"),
+  analyzeBtn: $("analyzeBtn"),
+  reanalyzeBtn: $("reanalyzeBtn"),
+  settingsBtn: $("settingsBtn")
 };
 
-let scraped = null; // { text, url, title, usedFallback }
-let busy = false; // lock against concurrent/rapid requests
-
+let scraped = null;
+let busy = false;
 const SUPPORTED = ["linkedin.com", "indeed.com", "wellfound.com"];
 
 function show(el) { el.classList.remove("hidden"); }
 function hide(el) { el.classList.add("hidden"); }
+function setStatus(t) { els.status.textContent = t; show(els.status); }
+function showError(m) { els.error.textContent = m; show(els.error); hide(els.status); }
 
-function escapeHtml(s) {
-  return String(s)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+// --- small DOM helpers (textContent only — no HTML injection) ---
+function el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
 }
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
-// Score is 1-5 (skills/domain fit).
-function colorFor(score) {
-  if (score >= 4) return "green";
-  if (score >= 3) return "amber";
+function scoreColor(s) {
+  if (s >= 8) return "green";
+  if (s >= 6) return "amber";
   return "red";
 }
-
-// Apply recommendation. fitScore (1-5) already bakes in the hard rules
-// (capped at 3 for experience/domain gaps), so the score drives the advice
-// and the experience/domain rows below explain why.
-function recommendation(score) {
-  if (score >= 5) {
-    return { title: "Apply — you'd be a top applicant", sub: "Strong same-domain, same-level match.", cls: "green" };
-  }
-  if (score >= 4) {
-    return { title: "Worth applying", sub: "Good match — tailor your resume to the gaps first.", cls: "green" };
-  }
-  if (score >= 3) {
-    return { title: "Apply with caveats", sub: "Partial fit — weigh the experience and domain gaps below first.", cls: "amber" };
-  }
-  if (score >= 2) {
-    return { title: "Likely not a fit", sub: "Significant experience or domain gaps for this role.", cls: "red" };
-  }
-  return { title: "Probably skip this one", sub: "Weak or irrelevant match for this role.", cls: "red" };
+function recColor(rec, score) {
+  const r = (rec || "").toLowerCase();
+  if (r.includes("strong") || r === "apply") return "green";
+  if (r.includes("caveat")) return "amber";
+  if (r.includes("low") || r.includes("do not")) return "red";
+  return scoreColor(score);
 }
 
-function fmtYears(n) {
-  if (n == null) return null;
-  const r = Math.round(n * 10) / 10;
-  return r + (r === 1 ? " yr" : " yrs");
+function badge(text, cls) {
+  const b = el("span", "badge " + cls, text);
+  return b;
+}
+function statusBadgeClass(s) {
+  const t = (s || "").toLowerCase();
+  if (t.startsWith("meets")) return "meets";
+  if (t.includes("does not")) return "fail";
+  if (t.includes("verif")) return "verify";
+  return "unknown";
 }
 
-function setStatus(text) {
-  els.status.textContent = text;
-  show(els.status);
+function renderDimensions(dims) {
+  clear(els.dimensions);
+  if (!dims.length) { hide(els.dimensionsBlock); return; }
+  show(els.dimensionsBlock);
+  dims.forEach((d) => {
+    const wrap = el("div", "dim");
+    const row = el("div", "dim-row");
+    row.appendChild(el("span", "dim-name", d.name));
+    const sc = el("span", "dim-score", d.score + "/10");
+    sc.appendChild(el("span", "dim-weight", "  ·  " + d.weight + "%"));
+    row.appendChild(sc);
+    wrap.appendChild(row);
+
+    const bar = el("div", "bar");
+    const fill = el("span", scoreColor(d.score));
+    fill.style.width = Math.max(0, Math.min(100, d.score * 10)) + "%";
+    bar.appendChild(fill);
+    wrap.appendChild(bar);
+
+    if (d.evidence) wrap.appendChild(el("div", "dim-evidence", d.evidence));
+    els.dimensions.appendChild(wrap);
+  });
 }
 
-function showError(message) {
-  els.error.textContent = message;
-  show(els.error);
-  hide(els.status);
+function renderMatches(items) {
+  clear(els.matches);
+  if (!items.length) { hide(els.matchesBlock); return; }
+  show(els.matchesBlock);
+  items.forEach((m) => {
+    const c = el("div", "card");
+    const lead = el("div", "lead");
+    lead.appendChild(document.createTextNode(m.requirement + " "));
+    if (m.type) lead.appendChild(badge(m.type, /trans/i.test(m.type) ? "transferable" : "direct"));
+    c.appendChild(lead);
+    if (m.experience) c.appendChild(el("div", "sub", "You: " + m.experience));
+    if (m.whyItMatters) c.appendChild(el("div", "sub", "Why it matters: " + m.whyItMatters));
+    els.matches.appendChild(c);
+  });
+}
+
+function renderGaps(items) {
+  clear(els.gaps);
+  if (!items.length) { hide(els.gapsBlock); return; }
+  show(els.gapsBlock);
+  items.forEach((g) => {
+    const c = el("div", "card");
+    const lead = el("div", "lead");
+    lead.appendChild(document.createTextNode(g.gap + " "));
+    if (g.materiality) lead.appendChild(badge(g.materiality, g.materiality.toLowerCase()));
+    c.appendChild(lead);
+    if (g.note) c.appendChild(el("div", "sub", g.note));
+    els.gaps.appendChild(c);
+  });
+}
+
+function renderTransfer(items) {
+  clear(els.transfer);
+  if (!items.length) { hide(els.transferBlock); return; }
+  show(els.transferBlock);
+  items.forEach((t) => {
+    const c = el("div", "card");
+    c.appendChild(el("div", "lead", t.area));
+    if (t.explanation) c.appendChild(el("div", "sub", t.explanation));
+    els.transfer.appendChild(c);
+  });
+}
+
+function chipList(values) {
+  const ul = el("ul", "chips");
+  values.forEach((v) => ul.appendChild(el("li", null, v)));
+  return ul;
+}
+
+function renderPositioning(p) {
+  clear(els.positioning);
+  const has =
+    p.prioritize.length || p.rewriteBullets.length || p.emphasize.length || p.avoid.length;
+  if (!has) { hide(els.positioningBlock); return; }
+  show(els.positioningBlock);
+
+  if (p.prioritize.length) {
+    els.positioning.appendChild(el("div", "sublabel", "Lead with"));
+    els.positioning.appendChild(chipList(p.prioritize));
+  }
+  if (p.rewriteBullets.length) {
+    els.positioning.appendChild(el("div", "sublabel", "Rewrite bullets"));
+    p.rewriteBullets.forEach((b) => {
+      const w = el("div", "rewrite");
+      if (b.before) w.appendChild(el("div", "before", b.before));
+      if (b.after) w.appendChild(el("div", "after", "→ " + b.after));
+      els.positioning.appendChild(w);
+    });
+  }
+  if (p.emphasize.length) {
+    els.positioning.appendChild(el("div", "sublabel", "Emphasize"));
+    els.positioning.appendChild(chipList(p.emphasize));
+  }
+  if (p.avoid.length) {
+    els.positioning.appendChild(el("div", "sublabel", "Don't exaggerate / add"));
+    els.positioning.appendChild(chipList(p.avoid));
+  }
+}
+
+function renderInterview(items) {
+  clear(els.interview);
+  if (!items.length) { hide(els.interviewBlock); return; }
+  show(els.interviewBlock);
+  items.forEach((q) => els.interview.appendChild(el("li", null, q)));
+}
+
+function renderEligibility(items) {
+  clear(els.eligibility);
+  if (!items.length) { hide(els.eligBlock); return; }
+  show(els.eligBlock);
+  items.forEach((e) => {
+    const row = el("div", "elig-row");
+    row.appendChild(el("span", null, e.requirement));
+    if (e.status) row.appendChild(badge(e.status, statusBadgeClass(e.status)));
+    els.eligibility.appendChild(row);
+  });
 }
 
 function renderQuota(rateLimit) {
@@ -93,87 +205,35 @@ function renderQuota(rateLimit) {
   els.quota.textContent = parts.length ? "Gemini: " + parts.join(" · ") : "";
 }
 
-function renderChips(ul, items) {
-  ul.innerHTML = "";
-  if (!items || !items.length) {
-    const li = document.createElement("li");
-    li.className = "empty";
-    li.textContent = "none";
-    ul.appendChild(li);
-    return;
-  }
-  items.forEach((it) => {
-    const li = document.createElement("li");
-    li.textContent = it;
-    ul.appendChild(li);
-  });
-}
-
 function renderResult(payload) {
   const r = payload.result;
-  const color = colorFor(r.fitScore);
+  const color = recColor(r.recommendation, r.overallScore);
 
-  const rec = recommendation(r.fitScore);
-  els.recommend.className = "recommend " + rec.cls;
-  els.recommendTitle.textContent = rec.title;
-  els.recommendSub.textContent = rec.sub;
+  els.recommend.className = "recommend " + color;
+  els.recommendTitle.textContent = r.recommendation || "—";
+  const subBits = [];
+  if (r.confidence) subBits.push("Confidence: " + r.confidence);
+  if (r.seniorityAlignment) subBits.push(r.seniorityAlignment);
+  if (payload.cached) subBits.push("cached");
+  els.recommendSub.textContent = subBits.join("  ·  ");
 
-  els.scoreNum.textContent = r.fitScore;
-  els.scoreCircle.className = "score-circle " + color;
-  els.verdict.textContent = r.verdict;
-  els.verdict.className = "verdict " + color;
+  els.scoreBadge.className = "score-badge " + scoreColor(r.overallScore);
+  els.scoreNum.textContent = Number.isInteger(r.overallScore) ? r.overallScore : r.overallScore.toFixed(1);
 
-  // Relevant vs total years. Highlight when relevant is notably below total.
-  const rel = fmtYears(r.roleExperienceYears);
-  const tot = fmtYears(r.totalExperienceYears);
-  if (rel || tot) {
-    const relShort = r.roleExperienceYears != null && r.totalExperienceYears != null &&
-      r.roleExperienceYears < r.totalExperienceYears - 0.5;
-    els.experience.innerHTML =
-      (rel ? '<span class="' + (relShort ? "lo" : "") + '">' + rel + " relevant</span>" : "") +
-      (rel && tot ? " · " : "") +
-      (tot ? tot + " total" : "");
-  } else {
-    els.experience.textContent = "";
-  }
+  els.verdict.textContent = r.verdict || "";
+  els.verdict.style.display = r.verdict ? "" : "none";
 
-  // Domain match row.
-  if (r.domainMatch) {
-    els.domainRow.innerHTML = '<span class="label">Domain:</span> ' + escapeHtml(r.domainMatch);
-    els.domainRow.className = "fact" + (/weak|mismatch|gap|no\b|poor/i.test(r.domainMatch) ? " warn" : "");
-  } else {
-    els.domainRow.className = "fact hidden";
-  }
-
-  // Experience gap row (skip when 'none').
-  const gap = (r.experienceGap || "").trim();
-  if (gap && gap.toLowerCase() !== "none") {
-    els.gapRow.innerHTML = '<span class="label">Experience gap:</span> ' + escapeHtml(gap);
-    els.gapRow.className = "fact warn";
-  } else {
-    els.gapRow.className = "fact hidden";
-  }
-
-  const bits = [];
-  if (payload.cached) bits.push("cached");
-  if (payload.analyzedAt) bits.push(new Date(payload.analyzedAt).toLocaleString());
-  els.meta.textContent = bits.join(" · ");
-
-  els.summary.textContent = r.summary || "";
-  renderChips(els.matchedList, r.matchedSkills);
-  renderChips(els.missingList, r.missingSkills);
-
-  els.tweaksList.innerHTML = "";
-  (r.resumeTweaks || []).forEach((t) => {
-    const li = document.createElement("li");
-    li.textContent = t;
-    els.tweaksList.appendChild(li);
-  });
+  renderDimensions(r.dimensions);
+  renderMatches(r.strongestMatches);
+  renderGaps(r.gaps);
+  renderTransfer(r.transferable);
+  renderPositioning(r.resumePositioning);
+  renderInterview(r.interviewQuestions);
+  renderEligibility(r.eligibility);
 
   const notes = [];
   if (payload.truncated?.resume) notes.push("Resume was truncated to fit limits.");
   if (payload.truncated?.jobDescription) notes.push("Job description was truncated to fit limits.");
-  if (scraped?.usedFallback) notes.push("Used fallback text extraction — verify the scraped section.");
   if (payload.usedFallbackModel) notes.push("Primary model was overloaded; analyzed with " + payload.usedFallbackModel + ".");
   els.notes.textContent = notes.join(" ");
 
@@ -184,26 +244,19 @@ function renderResult(payload) {
   show(els.result);
   hide(els.analyzeBtn);
   show(els.reanalyzeBtn);
+  window.scrollTo(0, 0);
 }
 
 function friendlyError(resp) {
   switch (resp.errorType) {
-    case "no_key":
-      return "No Gemini API key set. Click Settings to add one.";
-    case "no_resume":
-      return "No resume saved. Click Settings to paste or upload yours.";
-    case "scrape_failed":
-      return "Couldn't read a job description from this page. Open a job posting and try again.";
-    case "rate_limited":
-      return resp.error || "Rate limited by Gemini. Wait a moment and retry.";
-    case "token_limit":
-      return "Token limit exceeded. Your resume or the job post may be too long.";
-    case "server_error":
-      return resp.error || "Gemini is temporarily overloaded. Wait a moment and click Re-analyze.";
-    case "parse_error":
-      return "The model returned an unreadable response. Try Re-analyze.";
-    default:
-      return resp.error || "Something went wrong. Try again.";
+    case "no_key": return "No Gemini API key set. Click Settings to add one.";
+    case "no_resume": return "No resume saved. Click Settings to paste or upload yours.";
+    case "scrape_failed": return "Couldn't read a job description from this page. Open a job posting and try again.";
+    case "rate_limited": return resp.error || "Rate limited by Gemini. Wait a moment and retry.";
+    case "token_limit": return "Token limit exceeded. Your resume or the job post may be too long.";
+    case "server_error": return resp.error || "Gemini is temporarily overloaded. Wait a moment and click Re-analyze.";
+    case "parse_error": return "The model returned an unreadable response. Try Re-analyze.";
+    default: return resp.error || "Something went wrong. Try again.";
   }
 }
 
@@ -219,7 +272,6 @@ async function scrapeActivePage() {
   if (!SUPPORTED.some((s) => host.includes(s))) {
     throw new Error("This page isn't a supported job site (LinkedIn, Indeed, Wellfound).");
   }
-
   await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
   const resp = await chrome.tabs.sendMessage(tab.id, { type: "JOBFIT_SCRAPE" });
   if (!resp || !resp.ok) {
@@ -239,18 +291,12 @@ async function runAnalyze(force) {
   try {
     const resp = await chrome.runtime.sendMessage({
       type: "JOBFIT_ANALYZE",
-      payload: {
-        jobDescription: scraped.text,
-        url: scraped.url,
-        title: scraped.title,
-        force
-      }
+      payload: { jobDescription: scraped.text, url: scraped.url, title: scraped.title, force }
     });
     if (resp.ok) {
       renderResult(resp);
     } else {
       showError(friendlyError(resp));
-      // Keep buttons usable so the user can retry.
       show(els.analyzeBtn);
       if (scraped) els.analyzeBtn.disabled = false;
     }
@@ -280,7 +326,6 @@ async function init() {
 
   els.analyzeBtn.disabled = false;
 
-  // Show cached result if we already analyzed this URL — no API call.
   const cached = await chrome.runtime.sendMessage({
     type: "JOBFIT_GET_CACHE",
     url: scraped.url,

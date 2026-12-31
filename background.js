@@ -6,9 +6,9 @@ const GEMINI_ENDPOINT =
   "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 const DEFAULT_MODEL = "gemini-3.5-flash-lite"; // lightest, highest availability
 const FALLBACK_MODEL = "gemini-3.1-flash-lite"; // tried if primary is 503-overloaded
-const CHAR_BUDGET = 4000; // per-field cap before sending (token-thrift)
-const MAX_TOKENS = 500; // completion is small JSON
-const CACHE_PREFIX = "jobfit_cache_v4_";
+const CHAR_BUDGET = 7000; // per-field cap before sending
+const MAX_TOKENS = 2200; // full structured report
+const CACHE_PREFIX = "jobfit_cache_v5_";
 
 // Reduce a job URL to a stable identity so the same posting reuses its
 // cached analysis even when tracking/query params change between visits.
@@ -55,18 +55,21 @@ function truncate(text, budget = CHAR_BUDGET) {
   return { text: clean.slice(0, budget), truncated: true };
 }
 
-const SYSTEM_PROMPT = `You are a strict, calibrated technical recruiter. Assess fit between the RESUME and JOB DESCRIPTION. Be skeptical; avoid grade inflation. Match on substance, not keywords or numbers in the text.
+const SYSTEM_PROMPT = `You are an experienced executive recruiter and product-leadership hiring manager specialising in Senior / Principal / Group Product Manager roles across B2B SaaS, enterprise software, platforms, growth, monetization and AI. Evaluate the JOB DESCRIPTION against the candidate's RESUME (treat the resume as the candidate's master professional profile, including earlier customer-facing, technical and support experience) and judge how strong the opportunity is for them.
 
-Before scoring:
-1. Extract the JD's hard requirements: minimum years of role-specific experience, domain/business model (B2B vs B2C, SaaS vs marketplace, online vs offline), seniority, must-have skills.
-2. From the resume's dated titles compute (a) years in the JD's specific discipline — count only roles clearly in that function, excluding unrelated earlier roles even at the same employer — and (b) total career years. If all roles match the discipline, a=b (do NOT penalize). Never treat total tenure as relevant experience; verify any headline number (e.g. "8 years") against the dated roles.
-3. Assess domain transfer: cross-domain moves (e.g. B2B SaaS -> consumer marketplace) are real gaps, not keyword matches.
-4. List what the candidate LACKS for THIS role and domain.
+Principles: assess real capabilities and achievements, not keyword overlap. Distinguish direct experience, transferable (adjacent-domain) experience, and genuine gaps — never label transferable experience a gap. Credit ownership, scope, scale, complexity, decision-making and measurable outcomes. Do not assume a skill is missing just because the exact JD term is absent. Never invent experience, responsibilities or metrics. Judge seniority and scope, not merely years. Keep mandatory eligibility (location, work authorisation, education, minimum experience) separate from capability fit. Be honest and critical but not needlessly conservative. Do not inflate — reserve 9.0+ for exceptional, well-evidenced fit across the most important dimensions.
 
-Caps: role-specific experience below the JD minimum -> fitScore <= 3. Fundamental domain mismatch -> fitScore <= 3. Both -> <= 2. missingSkills may be empty ONLY for a same-domain, same-seniority match; for any cross-domain case you MUST list concrete gaps.
+Score six dimensions 0-10 and weight them: Core product management experience 20%, Functional and domain alignment 25%, Technical and platform expertise 20%, AI/ML experience 15%, Leadership and execution 10%, Business impact and measurable outcomes 10%. Overall = sum(score x weight) / 100, to one decimal. A candidate need not score high on every dimension to be a strong fit (e.g. a platform PM with light AI experience can still fit a platform-focused AI role); weight by the role's actual responsibilities.
 
-Return STRICT JSON only — no prose, markdown, or code fences. Emit fitScore LAST:
-{"roleExperienceYears":number,"totalExperienceYears":number,"experienceGap":"one line or 'none'","domainMatch":"e.g. 'B2B SaaS -> marketplace: weak'","matchedSkills":[],"missingSkills":[],"resumeTweaks":[],"summary":"2-3 sentences","verdict":"strong fit | partial fit | weak fit","fitScore":1-5 integer (1=weak, 3=partial, 5=strong same-domain same-level)}`;
+Recommendation from the overall score: 9.0-10 "Strong apply"; 8.0-8.9 "Apply"; 7.0-7.9 "Apply"; 6.0-6.9 "Apply with caveats"; 5.0-5.9 "Low priority"; below 5.0 "Do not apply". A disqualifying eligibility constraint lowers the recommendation regardless of score.
+
+AI/ML depth scale: 1 exposure/experimentation, 2 integrating AI into an existing product, 3 owning an AI-powered feature, 4 leading an AI product end-to-end, 5 scaling one with measurable adoption/quality/business outcomes. Judge whether the JD truly needs deep AI product ownership or just familiarity with AI-enabled products, and score accordingly.
+
+Classify each strong match as "direct" or "transferable"; mark each gap's materiality high/medium/low. For resume positioning use ONLY verified resume facts — rewritten bullets must invent no achievements, ownership or metrics.
+
+Return STRICT JSON only — no prose, no markdown, no code fences — exactly this shape:
+{"recommendation":"Strong apply | Apply | Apply with caveats | Low priority | Do not apply","overallScore":<0-10 number, one decimal>,"confidence":"High | Medium | Low","seniorityAlignment":"<short phrase e.g. 'lateral move', 'step up in scope', 'step down in scope', 'domain transition'>","verdict":"<one concise paragraph>","dimensions":[{"name":"Core product management experience","weight":20,"score":<0-10>,"evidence":"<short>"},{"name":"Functional and domain alignment","weight":25,"score":<0-10>,"evidence":"<short>"},{"name":"Technical and platform expertise","weight":20,"score":<0-10>,"evidence":"<short>"},{"name":"AI/ML experience","weight":15,"score":<0-10>,"evidence":"<short>"},{"name":"Leadership and execution","weight":10,"score":<0-10>,"evidence":"<short>"},{"name":"Business impact and measurable outcomes","weight":10,"score":<0-10>,"evidence":"<short>"}],"strongestMatches":[{"requirement":"<JD need>","experience":"<candidate evidence>","whyItMatters":"<to the hiring manager>","type":"direct | transferable"}],"gaps":[{"gap":"<concern>","materiality":"high | medium | low","note":"<why / how material>"}],"transferable":[{"area":"<capability>","explanation":"<how it transfers>"}],"resumePositioning":{"prioritize":["<achievement to lead with>"],"rewriteBullets":[{"before":"<verified current bullet or capability>","after":"<rewritten, no fabricated metrics>"}],"emphasize":["<capability/keyword>"],"avoid":["<do not exaggerate/add>"]},"interviewQuestions":["<likely question>"],"eligibility":[{"requirement":"<location / authorisation / education / min experience>","status":"Meets | Does not meet | Needs verification | Unknown"}]}
+Provide 3-5 strongestMatches and 3-5 interviewQuestions where the evidence supports them. Keep every string concise.`;
 
 function buildPrompt(resume, jobDescription) {
   return [
@@ -94,38 +97,96 @@ function stripFences(s) {
 
 function safeParseResult(content) {
   try {
-    const parsed = JSON.parse(stripFences(content));
+    const p = JSON.parse(stripFences(content));
+
+    const dimensions = (Array.isArray(p.dimensions) ? p.dimensions : [])
+      .map((d) => ({
+        name: String((d && d.name) || "").trim(),
+        weight: Number(d && d.weight) || 0,
+        score: clamp10(d && d.score),
+        evidence: String((d && d.evidence) || "").trim()
+      }))
+      .filter((d) => d.name);
+
+    // Compute the weighted overall ourselves so the math is always correct;
+    // fall back to the model's number only if dimensions are missing.
+    const totalWeight = dimensions.reduce((s, d) => s + d.weight, 0);
+    const overallScore =
+      dimensions.length && totalWeight > 0
+        ? round1(dimensions.reduce((s, d) => s + d.score * d.weight, 0) / totalWeight)
+        : round1(clamp10(p.overallScore));
+
+    const rp = p.resumePositioning || {};
+
     return {
-      fitScore: clampScore(parsed.fitScore),
-      verdict: typeof parsed.verdict === "string" ? parsed.verdict : "partial fit",
-      roleExperienceYears: toNum(parsed.roleExperienceYears),
-      totalExperienceYears: toNum(parsed.totalExperienceYears),
-      experienceGap: typeof parsed.experienceGap === "string" ? parsed.experienceGap : "none",
-      domainMatch: typeof parsed.domainMatch === "string" ? parsed.domainMatch : "",
-      matchedSkills: asArray(parsed.matchedSkills),
-      missingSkills: asArray(parsed.missingSkills),
-      resumeTweaks: asArray(parsed.resumeTweaks),
-      summary: typeof parsed.summary === "string" ? parsed.summary : ""
+      recommendation: String(p.recommendation || "").trim() || deriveRecommendation(overallScore),
+      overallScore,
+      confidence: /^(high|medium|low)$/i.test(String(p.confidence || "").trim())
+        ? cap(p.confidence)
+        : "Medium",
+      seniorityAlignment: String(p.seniorityAlignment || "").trim(),
+      verdict: String(p.verdict || "").trim(),
+      dimensions,
+      strongestMatches: asObjArr(p.strongestMatches, ["requirement", "experience", "whyItMatters", "type"]),
+      gaps: asObjArr(p.gaps, ["gap", "materiality", "note"]),
+      transferable: asObjArr(p.transferable, ["area", "explanation"]),
+      resumePositioning: {
+        prioritize: asArray(rp.prioritize),
+        rewriteBullets: asObjArr(rp.rewriteBullets, ["before", "after"]),
+        emphasize: asArray(rp.emphasize),
+        avoid: asArray(rp.avoid)
+      },
+      interviewQuestions: asArray(p.interviewQuestions),
+      eligibility: asObjArr(p.eligibility, ["requirement", "status"])
     };
   } catch (e) {
     return null;
   }
 }
 
-function clampScore(n) {
-  const v = Math.round(Number(n));
-  if (Number.isNaN(v)) return 1;
-  return Math.max(1, Math.min(5, v));
+function clamp10(n) {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(10, v));
 }
 
-function toNum(n) {
-  const v = Number(n);
-  return Number.isFinite(v) ? v : null;
+function round1(n) {
+  return Math.round(n * 10) / 10;
+}
+
+function cap(s) {
+  const t = String(s).trim().toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function deriveRecommendation(score) {
+  if (score >= 9) return "Strong apply";
+  if (score >= 7) return "Apply";
+  if (score >= 6) return "Apply with caveats";
+  if (score >= 5) return "Low priority";
+  return "Do not apply";
 }
 
 function asArray(a) {
   if (!Array.isArray(a)) return [];
-  return a.map((x) => String(x)).filter(Boolean);
+  return a.map((x) => String(x).trim()).filter(Boolean);
+}
+
+// Normalize an array of objects to plain string-keyed records, dropping empties.
+function asObjArr(a, keys) {
+  if (!Array.isArray(a)) return [];
+  return a
+    .map((o) => {
+      if (!o || typeof o !== "object") return null;
+      const rec = {};
+      let hasValue = false;
+      keys.forEach((k) => {
+        rec[k] = String(o[k] == null ? "" : o[k]).trim();
+        if (rec[k]) hasValue = true;
+      });
+      return hasValue ? rec : null;
+    })
+    .filter(Boolean);
 }
 
 function readRateLimit(headers) {

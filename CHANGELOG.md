@@ -1,5 +1,26 @@
 # Changelog
 
+## Analysis engine
+
+### Role-fit assessment framework + full report popup
+Replaced the compact 1–5 scorer with an executive-recruiter / hiring-manager
+framework for Senior/Principal/Group PM roles. It scores six weighted
+dimensions (Core PM 20%, Functional & domain 25%, Technical & platform 20%,
+AI/ML 15%, Leadership & execution 10%, Business impact 10%) to an overall
+**/10**, distinguishes direct vs. transferable experience from genuine gaps,
+grades AI depth on a 1–5 ladder, and keeps eligibility separate from
+capability. The overall score is recomputed client-side (sum of score×weight)
+so it always matches the dimension table.
+
+The popup is now a scrollable report: recommendation + confidence + seniority
+alignment, verdict, dimension breakdown with bars, strongest matches, gaps &
+risks, transferable experience, resume positioning (with rewritten bullets),
+likely interview questions, and eligibility. Rewritten bullets are instructed
+to invent no achievements or metrics.
+
+Token budgets raised for the larger output (input 7k chars/field, max_tokens
+2200); cache prefix bumped to `v5`.
+
 ## Scraping & results accuracy
 
 ### Fixed: every job showed the same result / a fake "perfect match"
